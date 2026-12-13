@@ -34,16 +34,16 @@
 
   section.shelf { margin: 8px 0 36px; }
   .shelf > h2 { font-size: 22px; font-weight: 700; margin: 0 0 2px; letter-spacing: -.01em; }
-  .shelf > .meta, #mine-body > .meta { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
-  .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 10px; }
-  .tabs button { font: inherit; font-size: 15px; font-weight: 600; color: var(--muted); background: none;
-    border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
-  .tabs button:hover { background: var(--card-line); color: var(--ink); }
-  .tabs button[aria-selected="true"] { color: var(--ink); background: var(--card-line); }
-  .tabs button.year-tab { font-size: 14px; }
-  .tabs .n { font-size: 11px; font-weight: 500; color: var(--muted); margin-left: 5px; }
-  .tabs .sep { width: 1px; height: 18px; background: var(--board); margin: 0 6px; }
-  .tabs button:focus-visible { outline: 2px solid #2383e2; outline-offset: 1px; }
+  .shelf > .meta { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+  .row.tagged { --row: 224px; }
+  .slot.first { position: relative; }
+  .slot.gap { margin-left: 18px; }
+  .tags { position: absolute; top: 2px; left: 0; display: flex; gap: 4px; white-space: nowrap; z-index: 1; pointer-events: none; }
+  .tag { font-size: 11px; font-weight: 600; line-height: 1; padding: 4px 7px; border-radius: 4px;
+    background: var(--card-line); color: var(--ink); }
+  .tag.reading { background: rgba(35,131,226,.18); }
+  .tag.read { background: rgba(68,131,97,.22); }
+  .tag .n { font-weight: 500; color: var(--muted); margin-left: 4px; }
 
   /* Rows of spines. Each item is exactly ROW tall, so every wrapped line
      lines up with the repeating board drawn behind it. */
@@ -157,68 +157,46 @@
   const row = (list) => `<div class="row">${list.map(spine).join("")}</div>`;
 
   let byId = {};
-  let tabs = [];          // [{key, label, list}]
-  let active = null;
-
   const byRead = (a, b) => (b.read || "").localeCompare(a.read || "") || (b.added || "").localeCompare(a.added || "");
 
-  function buildTabs(books) {
+  // Reading and Read share one shelf; small tags above the spines mark where
+  // each group starts: "Reading", then "Read" + the year, then each year.
+  function groups(books) {
     const reading = books.filter((b) => b.shelf === "Currently reading")
       .sort((a, b) => (b.added || "").localeCompare(a.added || ""));
     const read = books.filter((b) => b.shelf === "Read").sort(byRead);
     const years = {};
     for (const b of read) (years[b.read ? b.read.slice(0, 4) : "Earlier"] ||= []).push(b);
     const order = Object.keys(years).sort((a, b) => (a === "Earlier") - (b === "Earlier") || b.localeCompare(a));
-    return [
-      { key: "reading", label: "Reading", list: reading },
-      { key: "read", label: "Read", list: read },
-      ...order.map((y) => ({ key: y, label: y, list: years[y], year: true })),
-    ].filter((t) => t.list.length);
+    const out = [];
+    if (reading.length) out.push({ tags: [["Reading", "reading"]], list: reading });
+    order.forEach((y, i) => out.push({ tags: i === 0 ? [["Read", "read", read.length], [y, "year"]] : [[y, "year"]], list: years[y] }));
+    return out;
   }
 
-  function shelfBody() {
-    const t = tabs.find((x) => x.key === active) || tabs[0];
-    if (!t) return "";
-    return `<div class="meta">${metaLine(t.list)}</div>${row(t.list)}`;
-  }
-
-  function tabBar() {
-    return `<div class="tabs" role="tablist" aria-label="Reading and read">` + tabs.map((t, i) =>
-      `${t.year && !tabs[i - 1]?.year ? `<span class="sep" aria-hidden="true"></span>` : ""}` +
-      `<button role="tab" data-tab="${esc(t.key)}" aria-selected="${t.key === active}"` +
-      ` class="${t.year ? "year-tab" : ""}">${esc(t.label)}<span class="n">${t.list.length}</span></button>`
-    ).join("") + `</div>`;
+  function taggedRow(gs) {
+    return `<div class="row tagged">` + gs.map((g, gi) => g.list.map((b, i) => {
+      const s = spine(b);
+      if (i) return s;
+      const tags = g.tags.map(([t, k, n]) => `<span class="tag ${k}">${esc(t)}<span class="n">${n ?? g.list.length}</span></span>`).join("");
+      return s.replace('<div class="slot">', `<div class="slot first${gi ? " gap" : ""}"><span class="tags">${tags}</span>`);
+    }).join("")).join("") + `</div>`;
   }
 
   function render(data) {
     const books = data.books || [];
     byId = Object.fromEntries(books.map((b) => [b.id, b]));
-    tabs = buildTabs(books);
-    const saved = (() => { try { return localStorage.getItem("shelf-tab"); } catch { return null; } })();
-    active = tabs.some((t) => t.key === saved) ? saved : tabs[0]?.key;
-
     let html = "";
-    if (tabs.length) html += `<section class="shelf" id="mine">${tabBar()}<div id="mine-body">${shelfBody()}</div></section>`;
+    const gs = groups(books);
+    if (gs.length) {
+      const all = gs.flatMap((g) => g.list);
+      html += `<section class="shelf"><h2>Reading &amp; read</h2><div class="meta">${metaLine(all)}</div>${taggedRow(gs)}</section>`;
+    }
     const want = books.filter((b) => b.shelf === "Want to read")
       .sort((a, b) => (b.added || "").localeCompare(a.added || ""));
     if (want.length) html += `<section class="shelf"><h2>Want to read</h2><div class="meta">${metaLine(want)}</div>${row(want)}</section>`;
     document.getElementById("app").innerHTML = html || `<p class="status">No books yet.</p>`;
   }
-
-  document.addEventListener("click", (e) => {
-    const btn = e.target.closest?.(".tabs button"); if (!btn) return;
-    active = btn.dataset.tab;
-    try { localStorage.setItem("shelf-tab", active); } catch {}
-    document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === active)));
-    document.getElementById("mine-body").innerHTML = shelfBody();
-    hide();
-  });
-  document.addEventListener("keydown", (e) => {
-    const btn = e.target.closest?.(".tabs button"); if (!btn || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
-    const all = [...document.querySelectorAll(".tabs button")];
-    const next = all[(all.indexOf(btn) + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length];
-    next.focus(); next.click();
-  });
 
   // Hover card with the cover
   const pop = document.getElementById("pop");
