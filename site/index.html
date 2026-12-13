@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Bookshelf</title>
+<style>
+  :root {
+    --ink: #2f2c28;
+    --muted: #8a847b;
+    --board: #d9d3c8;
+    --board-edge: #c4bcae;
+    --card: #ffffff;
+    --card-line: rgba(0,0,0,.08);
+    --shadow: 0 10px 30px rgba(0,0,0,.18);
+    --bg: #ffffff;
+  }
+  :root[data-theme="dark"] {
+    --ink: #e9e5de;
+    --muted: #9b968e;
+    --board: #3a3632;
+    --board-edge: #2c2926;
+    --card: #2a2826;
+    --card-line: rgba(255,255,255,.08);
+    --shadow: 0 10px 30px rgba(0,0,0,.5);
+    --bg: #191919;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.4 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { padding: 8px 16px 40px; max-width: 1400px; }
+  .status { color: var(--muted); padding: 24px 0; }
+
+  section.shelf { margin: 8px 0 36px; }
+  .shelf > h2 { font-size: 22px; font-weight: 700; margin: 0 0 2px; letter-spacing: -.01em; }
+  .shelf > .meta, .year .meta { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+  .year { margin: 18px 0 8px; }
+  .year > h3 { font-size: 17px; font-weight: 700; margin: 0; }
+
+  /* Rows of spines. Each item is exactly ROW tall, so every wrapped line
+     lines up with the repeating board drawn behind it. */
+  .row {
+    --row: 200px; --gap: 10px;
+    display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 2px;
+    background: repeating-linear-gradient(to bottom,
+      transparent 0 var(--row),
+      var(--board) var(--row) calc(var(--row) + 6px),
+      var(--board-edge) calc(var(--row) + 6px) calc(var(--row) + 8px),
+      transparent calc(var(--row) + 8px) calc(var(--row) + 8px + var(--gap)));
+  }
+  .slot { height: calc(var(--row) + 8px + var(--gap)); padding-bottom: calc(8px + var(--gap));
+    display: flex; align-items: flex-end; }
+
+  a.spine {
+    position: relative; display: flex; flex-direction: column; align-items: center;
+    justify-content: space-between; overflow: hidden; text-decoration: none;
+    border-radius: 2px 2px 1px 1px; padding: 10px 0 8px;
+    box-shadow: inset 2px 0 0 rgba(255,255,255,.18), inset -2px 0 0 rgba(0,0,0,.18);
+    transition: transform .15s ease;
+    transform-origin: bottom center;
+    outline: none;
+  }
+  a.spine::before { /* rounded-spine light */
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(to right, rgba(0,0,0,.14), rgba(255,255,255,.10) 35%, rgba(0,0,0,.06) 70%, rgba(0,0,0,.2));
+    pointer-events: none;
+  }
+  a.spine.band::after { /* printed bands near top and bottom */
+    content: ""; position: absolute; left: 0; right: 0; top: 6px; bottom: 5px;
+    border-top: 2px solid var(--band); border-bottom: 2px solid var(--band);
+    pointer-events: none;
+  }
+  a.spine:hover, a.spine:focus-visible { transform: translateY(-6px); }
+  a.spine:focus-visible { box-shadow: 0 0 0 2px #2383e2; }
+  .spine .t {
+    writing-mode: vertical-rl; text-orientation: mixed;
+    font-weight: 700; letter-spacing: .02em; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; max-height: calc(100% - 34px); position: relative;
+  }
+  .spine .a {
+    writing-mode: vertical-rl; font-size: 9px; opacity: .75; white-space: nowrap;
+    overflow: hidden; max-height: 28px; position: relative; text-transform: uppercase;
+  }
+
+  #pop {
+    position: fixed; z-index: 10; width: 190px; pointer-events: none;
+    background: var(--card); border: 1px solid var(--card-line); border-radius: 8px;
+    box-shadow: var(--shadow); padding: 10px; opacity: 0; transform: translateY(4px);
+    transition: opacity .12s ease, transform .12s ease;
+  }
+  #pop.on { opacity: 1; transform: none; }
+  #pop img { width: 100%; border-radius: 3px; display: block; background: var(--card-line); }
+  #pop .noimg { aspect-ratio: 2/3; border-radius: 3px; display: grid; place-items: center;
+    padding: 12px; text-align: center; font-weight: 700; color: #fff; }
+  #pop b { display: block; margin-top: 8px; font-size: 13px; line-height: 1.3; }
+  #pop span { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+  @media (max-width: 600px) {
+    main { padding: 8px 10px 32px; }
+    .row { --row: 170px; }
+  }
+</style>
+</head>
+<body>
+<main id="app"><p class="status">Loading the shelf…</p></main>
+<div id="pop" role="tooltip" aria-hidden="true"></div>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const theme = params.get("theme") ||
+    (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  document.documentElement.dataset.theme = theme;
+
+  const SHELVES = [
+    { key: "Want to read", title: "Want to read" },
+    { key: "Currently reading", title: "Reading" },
+    { key: "Read", title: "Read", byYear: true },
+  ];
+  const PALETTE = ["#7b2d26","#1f4e5f","#c58b2b","#3e5c3a","#6b4e71","#b5523b","#2d3a4a",
+    "#d9c7a7","#8c6a4f","#47607a","#a3a86b","#5a2e3a","#e0b04a","#2f6b5b","#cfc2b0"];
+
+  const hash = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  const lum = (hex) => {
+    const n = parseInt(hex.slice(1), 16), ch = [n >> 16, (n >> 8) & 255, n & 255].map((v) => {
+      v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
+    return .2126 * ch[0] + .7152 * ch[1] + .0722 * ch[2];
+  };
+  const fmtDate = (d) => d ? new Date(d + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+  const shortTitle = (t) => t.replace(/\s*\((?:[^()]*#\d+[^()]*)\)\s*$/, "").replace(/:.*$/, "");
+
+  function spine(b) {
+    const h = hash(b.id + b.title);
+    const color = b.color || PALETTE[h % PALETTE.length];
+    const dark = lum(color) < .33;
+    const fg = dark ? "#f6f1e7" : "#231f1a";
+    const pages = b.pages || 180 + (h % 260);
+    const w = Math.round(Math.min(52, Math.max(16, 10 + pages / 19)));
+    const ht = 156 + (h % 6) * 8;
+    const fs = w < 22 ? 9.5 : w < 30 ? 11 : 12.5;
+    const band = h % 3 === 0;
+    return `<div class="slot"><a class="spine${band ? " band" : ""}" href="${esc(b.url)}" target="_blank" rel="noopener"
+      data-id="${esc(b.id)}" aria-label="${esc(b.title)}${b.author ? " by " + esc(b.author) : ""}"
+      style="width:${w}px;height:${ht}px;background:${color};color:${fg};--band:${dark ? "rgba(255,255,255,.35)" : "rgba(0,0,0,.25)"}">
+      <span class="t" style="font-size:${fs}px">${esc(shortTitle(b.title))}</span>
+      ${w >= 20 && b.author ? `<span class="a">${esc(b.author.split(" ").slice(-1)[0])}</span>` : ""}
+    </a></div>`;
+  }
+
+  const metaLine = (list) => {
+    const p = list.reduce((s, b) => s + (b.pages || 0), 0);
+    return `${list.length} ${list.length === 1 ? "book" : "books"}${p ? ` · ${p.toLocaleString("en-US")} pages` : ""}`;
+  };
+  const row = (list) => `<div class="row">${list.map(spine).join("")}</div>`;
+
+  let byId = {};
+  function render(data) {
+    const books = data.books || [];
+    byId = Object.fromEntries(books.map((b) => [b.id, b]));
+    let html = "";
+    for (const s of SHELVES) {
+      const list = books.filter((b) => b.shelf === s.key);
+      if (!list.length) continue;
+      html += `<section class="shelf"><h2>${s.title}</h2><div class="meta">${metaLine(list)}</div>`;
+      if (s.byYear) {
+        const groups = {};
+        for (const b of list) (groups[b.read ? b.read.slice(0, 4) : "Earlier"] ||= []).push(b);
+        const years = Object.keys(groups).sort((a, b) => (a === "Earlier") - (b === "Earlier") || b.localeCompare(a));
+        for (const y of years) {
+          const g = groups[y].sort((a, b) => (b.read || "").localeCompare(a.read || "") || (b.added || "").localeCompare(a.added || ""));
+          html += `<div class="year"><h3>${y}</h3><div class="meta">${metaLine(g)}</div>${row(g)}</div>`;
+        }
+      } else {
+        list.sort((a, b) => (b.added || "").localeCompare(a.added || ""));
+        html += row(list);
+      }
+      html += `</section>`;
+    }
+    document.getElementById("app").innerHTML = html || `<p class="status">No books yet.</p>`;
+  }
+
+  // Hover card with the cover
+  const pop = document.getElementById("pop");
+  let current = null;
+  function show(el, x, y) {
+    const b = byId[el.dataset.id]; if (!b) return;
+    if (current !== b.id) {
+      current = b.id;
+      const color = b.color || PALETTE[hash(b.id + b.title) % PALETTE.length];
+      const dates = b.shelf === "Read" && b.read ? `Read ${fmtDate(b.read)}`
+        : b.added ? `Added ${fmtDate(b.added)}` : "";
+      pop.innerHTML = (b.cover ? `<img src="${esc(b.cover)}" alt="">`
+          : `<div class="noimg" style="background:${color}">${esc(shortTitle(b.title))}</div>`) +
+        `<b>${esc(b.title)}</b>${b.author ? `<span>${esc(b.author)}</span>` : ""}` +
+        `<span>${[b.pages ? b.pages + " pages" : "", dates, b.rating || ""].filter(Boolean).join(" · ")}</span>`;
+    }
+    const r = pop.getBoundingClientRect();
+    let left = x + 18, top = y - r.height / 2;
+    if (left + 200 > innerWidth) left = x - 208;
+    top = Math.max(8, Math.min(innerHeight - r.height - 8, top));
+    pop.style.left = left + "px"; pop.style.top = top + "px";
+    pop.classList.add("on");
+  }
+  function hide() { pop.classList.remove("on"); current = null; }
+  document.addEventListener("mousemove", (e) => {
+    const el = e.target.closest?.("a.spine");
+    el ? show(el, e.clientX, e.clientY) : hide();
+  });
+  document.addEventListener("focusin", (e) => {
+    const el = e.target.closest?.("a.spine"); if (!el) return;
+    const r = el.getBoundingClientRect(); show(el, r.right, r.top + r.height / 2);
+  });
+  document.addEventListener("focusout", hide);
+  addEventListener("scroll", hide, { passive: true });
+
+  fetch("books.json?v=" + Date.now(), { cache: "no-store" })
+    .then((r) => r.ok ? r.json() : Promise.reject())
+    .then(render)
+    .catch(() => { document.getElementById("app").innerHTML = `<p class="status">The shelf could not be loaded.</p>`; });
+})();
+</script>
+</body>
+</html>

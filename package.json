@@ -1,0 +1,7 @@
+{
+  "name": "bookshelf",
+  "private": true,
+  "type": "module",
+  "scripts": { "sync": "node scripts/sync.mjs" },
+  "dependencies": { "sharp": "0.34.4" }
+}
