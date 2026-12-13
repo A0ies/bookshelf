@@ -220,7 +220,7 @@ const books = pages.map((b) => ({
   author: b.author,
   shelf: b.shelf,
   added: b.added,
-  read: b.read,
+  read: b.shelf === "Read" ? b.read : null,
   pages: b.pages,
   rating: b.rating,
   cover: b.cover,
