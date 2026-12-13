@@ -1,0 +1,9 @@
+{
+  "name": "notion-reading",
+  "title": "Notion reading sync",
+  "description": "Sends each reading session to Notion through GitHub",
+  "author": "Alies",
+  "version": "1.0.0",
+  "mount": "settings",
+  "files": ["manifest.json", "device.json", "plugin.js"]
+}

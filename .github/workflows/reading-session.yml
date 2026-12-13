@@ -1,0 +1,29 @@
+name: Reading session from the Sticky
+
+# The CrossInk plugin on the e-reader sends each reading session here.
+on:
+  repository_dispatch:
+    types: [crossink-session]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reading-session
+  cancel-in-progress: false
+
+jobs:
+  log:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Write the session to Notion
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          SESSION: ${{ toJSON(github.event.client_payload) }}
+          TZ: Europe/Brussels
+        run: node scripts/reading-session.mjs

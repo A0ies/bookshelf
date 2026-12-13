@@ -1,0 +1,32 @@
+{
+  "config": { "file": "config.json" },
+  "events": {
+    "reader.session": {
+      "connect": true,
+      "request": {
+        "method": "POST",
+        "url": "https://api.github.com/repos/{cfg.repo}/dispatches",
+        "headers": {
+          "Authorization": "Bearer {cfg.github_token}",
+          "Accept": "application/vnd.github+json",
+          "User-Agent": "crossink-notion-reading",
+          "Content-Type": "application/json"
+        },
+        "body": "{\"event_type\":\"crossink-session\",\"client_payload\":{\"id\":\"{event.id}\",\"book\":\"{event.book}\",\"document\":\"{event.document}\",\"start\":\"{event.start_time}\",\"end\":\"{event.end_time}\",\"seconds\":\"{event.duration_seconds}\",\"from\":\"{event.start_progress_bp}\",\"to\":\"{event.end_progress_bp}\"}}"
+      }
+    },
+    "sleep.enter": {
+      "request": {
+        "method": "POST",
+        "url": "https://api.github.com/repos/{cfg.repo}/dispatches",
+        "headers": {
+          "Authorization": "Bearer {cfg.github_token}",
+          "Accept": "application/vnd.github+json",
+          "User-Agent": "crossink-notion-reading",
+          "Content-Type": "application/json"
+        },
+        "body": "{\"event_type\":\"crossink-ping\"}"
+      }
+    }
+  }
+}
