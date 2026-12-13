@@ -34,9 +34,16 @@
 
   section.shelf { margin: 8px 0 36px; }
   .shelf > h2 { font-size: 22px; font-weight: 700; margin: 0 0 2px; letter-spacing: -.01em; }
-  .shelf > .meta, .year .meta { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
-  .year { margin: 18px 0 8px; }
-  .year > h3 { font-size: 17px; font-weight: 700; margin: 0; }
+  .shelf > .meta, #mine-body > .meta { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+  .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 10px; }
+  .tabs button { font: inherit; font-size: 15px; font-weight: 600; color: var(--muted); background: none;
+    border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  .tabs button:hover { background: var(--card-line); color: var(--ink); }
+  .tabs button[aria-selected="true"] { color: var(--ink); background: var(--card-line); }
+  .tabs button.year-tab { font-size: 14px; }
+  .tabs .n { font-size: 11px; font-weight: 500; color: var(--muted); margin-left: 5px; }
+  .tabs .sep { width: 1px; height: 18px; background: var(--board); margin: 0 6px; }
+  .tabs button:focus-visible { outline: 2px solid #2383e2; outline-offset: 1px; }
 
   /* Rows of spines. Each item is exactly ROW tall, so every wrapped line
      lines up with the repeating board drawn behind it. */
@@ -112,11 +119,6 @@
     (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   document.documentElement.dataset.theme = theme;
 
-  const SHELVES = [
-    { key: "Want to read", title: "Want to read" },
-    { key: "Currently reading", title: "Reading" },
-    { key: "Read", title: "Read", byYear: true },
-  ];
   const PALETTE = ["#7b2d26","#1f4e5f","#c58b2b","#3e5c3a","#6b4e71","#b5523b","#2d3a4a",
     "#d9c7a7","#8c6a4f","#47607a","#a3a86b","#5a2e3a","#e0b04a","#2f6b5b","#cfc2b0"];
 
@@ -155,30 +157,68 @@
   const row = (list) => `<div class="row">${list.map(spine).join("")}</div>`;
 
   let byId = {};
+  let tabs = [];          // [{key, label, list}]
+  let active = null;
+
+  const byRead = (a, b) => (b.read || "").localeCompare(a.read || "") || (b.added || "").localeCompare(a.added || "");
+
+  function buildTabs(books) {
+    const reading = books.filter((b) => b.shelf === "Currently reading")
+      .sort((a, b) => (b.added || "").localeCompare(a.added || ""));
+    const read = books.filter((b) => b.shelf === "Read").sort(byRead);
+    const years = {};
+    for (const b of read) (years[b.read ? b.read.slice(0, 4) : "Earlier"] ||= []).push(b);
+    const order = Object.keys(years).sort((a, b) => (a === "Earlier") - (b === "Earlier") || b.localeCompare(a));
+    return [
+      { key: "reading", label: "Reading", list: reading },
+      { key: "read", label: "Read", list: read },
+      ...order.map((y) => ({ key: y, label: y, list: years[y], year: true })),
+    ].filter((t) => t.list.length);
+  }
+
+  function shelfBody() {
+    const t = tabs.find((x) => x.key === active) || tabs[0];
+    if (!t) return "";
+    return `<div class="meta">${metaLine(t.list)}</div>${row(t.list)}`;
+  }
+
+  function tabBar() {
+    return `<div class="tabs" role="tablist" aria-label="Reading and read">` + tabs.map((t, i) =>
+      `${t.year && !tabs[i - 1]?.year ? `<span class="sep" aria-hidden="true"></span>` : ""}` +
+      `<button role="tab" data-tab="${esc(t.key)}" aria-selected="${t.key === active}"` +
+      ` class="${t.year ? "year-tab" : ""}">${esc(t.label)}<span class="n">${t.list.length}</span></button>`
+    ).join("") + `</div>`;
+  }
+
   function render(data) {
     const books = data.books || [];
     byId = Object.fromEntries(books.map((b) => [b.id, b]));
+    tabs = buildTabs(books);
+    const saved = (() => { try { return localStorage.getItem("shelf-tab"); } catch { return null; } })();
+    active = tabs.some((t) => t.key === saved) ? saved : tabs[0]?.key;
+
     let html = "";
-    for (const s of SHELVES) {
-      const list = books.filter((b) => b.shelf === s.key);
-      if (!list.length) continue;
-      html += `<section class="shelf"><h2>${s.title}</h2><div class="meta">${metaLine(list)}</div>`;
-      if (s.byYear) {
-        const groups = {};
-        for (const b of list) (groups[b.read ? b.read.slice(0, 4) : "Earlier"] ||= []).push(b);
-        const years = Object.keys(groups).sort((a, b) => (a === "Earlier") - (b === "Earlier") || b.localeCompare(a));
-        for (const y of years) {
-          const g = groups[y].sort((a, b) => (b.read || "").localeCompare(a.read || "") || (b.added || "").localeCompare(a.added || ""));
-          html += `<div class="year"><h3>${y}</h3><div class="meta">${metaLine(g)}</div>${row(g)}</div>`;
-        }
-      } else {
-        list.sort((a, b) => (b.added || "").localeCompare(a.added || ""));
-        html += row(list);
-      }
-      html += `</section>`;
-    }
+    if (tabs.length) html += `<section class="shelf" id="mine">${tabBar()}<div id="mine-body">${shelfBody()}</div></section>`;
+    const want = books.filter((b) => b.shelf === "Want to read")
+      .sort((a, b) => (b.added || "").localeCompare(a.added || ""));
+    if (want.length) html += `<section class="shelf"><h2>Want to read</h2><div class="meta">${metaLine(want)}</div>${row(want)}</section>`;
     document.getElementById("app").innerHTML = html || `<p class="status">No books yet.</p>`;
   }
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest?.(".tabs button"); if (!btn) return;
+    active = btn.dataset.tab;
+    try { localStorage.setItem("shelf-tab", active); } catch {}
+    document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === active)));
+    document.getElementById("mine-body").innerHTML = shelfBody();
+    hide();
+  });
+  document.addEventListener("keydown", (e) => {
+    const btn = e.target.closest?.(".tabs button"); if (!btn || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    const all = [...document.querySelectorAll(".tabs button")];
+    const next = all[(all.indexOf(btn) + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length];
+    next.focus(); next.click();
+  });
 
   // Hover card with the cover
   const pop = document.getElementById("pop");
