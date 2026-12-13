@@ -157,6 +157,8 @@
   const row = (list) => `<div class="row">${list.map(spine).join("")}</div>`;
 
   let byId = {};
+  const sortKey = (t) => t.replace(/^(the|a|an|de|het|een)\s+/i, "");
+  const byTitle = (a, b) => sortKey(a.title).localeCompare(sortKey(b.title), "en", { sensitivity: "base" });
   const byRead = (a, b) => (b.read || "").localeCompare(a.read || "") || (b.added || "").localeCompare(a.added || "");
 
   // Reading and Read share one shelf; small tags above the spines mark where
@@ -192,9 +194,15 @@
       const all = gs.flatMap((g) => g.list);
       html += `<section class="shelf"><h2>Reading &amp; read</h2><div class="meta">${metaLine(all)}</div>${taggedRow(gs)}</section>`;
     }
-    const want = books.filter((b) => b.shelf === "Want to read")
-      .sort((a, b) => (b.added || "").localeCompare(a.added || ""));
-    if (want.length) html += `<section class="shelf"><h2>Want to read</h2><div class="meta">${metaLine(want)}</div>${row(want)}</section>`;
+    const want = books.filter((b) => b.shelf === "Want to read");
+    if (want.length) {
+      const byGenre = {};
+      for (const b of want) (byGenre[b.genre || "Other"] ||= []).push(b);
+      const wg = Object.keys(byGenre)
+        .sort((a, b) => (a === "Other") - (b === "Other") || a.localeCompare(b))
+        .map((g) => ({ tags: [[g, "genre"]], list: byGenre[g].sort(byTitle) }));
+      html += `<section class="shelf"><h2>Want to read</h2><div class="meta">${metaLine(want)}</div>${taggedRow(wg)}</section>`;
+    }
     document.getElementById("app").innerHTML = html || `<p class="status">No books yet.</p>`;
   }
 

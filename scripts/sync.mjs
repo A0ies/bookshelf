@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
+import { fromOrderedGenres, fromSubjects } from "./genre.mjs";
 
 const TOKEN = process.env.NOTION_TOKEN;
 if (!TOKEN) {
@@ -83,6 +84,7 @@ function readPage(page) {
     added: prop(page, "Date added")?.date?.start || null,
     pages: prop(page, "Pages")?.number ?? null,
     rating: prop(page, "My rating")?.select?.name || null,
+    genres: (prop(page, "Genre")?.multi_select || []).map((o) => o.name),
     goodreads: gr,
     goodreadsId: gr ? (gr.match(/book\/show\/(\d+)/) || [])[1] || null : null,
     cover: page.cover?.external?.url || null,
@@ -124,6 +126,27 @@ async function fromOpenLibrary(title, author) {
   } catch {
     return {};
   }
+}
+
+async function genreFromGoodreads(url) {
+  try {
+    const res = await fetch(url, { headers: { "User-Agent": UA } });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const names = [...html.matchAll(/"genre":\{"__typename":"Genre","name":"([^"]+)"/g)].map((m) => m[1]);
+    return fromOrderedGenres([...new Set(names)]);
+  } catch { return null; }
+}
+
+async function genreFromOpenLibrary(title, author) {
+  try {
+    const q = new URLSearchParams({ title: title.replace(/\s*\(.*?\)\s*$/, ""), limit: "3", fields: "subject" });
+    if (author) q.set("author", author);
+    const res = await fetch(`https://openlibrary.org/search.json?${q}`, { headers: { "User-Agent": UA } });
+    if (!res.ok) return null;
+    const subjects = ((await res.json()).docs || []).flatMap((d) => d.subject || []);
+    return fromSubjects(subjects);
+  } catch { return null; }
 }
 
 async function coverColor(url) {
@@ -174,6 +197,13 @@ for (const b of pages) {
     looked++;
     await sleep(400);
   }
+  if (b.genres.length) c.genre = b.genres[0];
+  if (!c.genre && !c.genreLookedUp) {
+    c.genre = (b.goodreads ? await genreFromGoodreads(b.goodreads) : null) || (await genreFromOpenLibrary(b.title, b.author));
+    c.genreLookedUp = true;
+    looked++;
+    await sleep(300);
+  }
   if (c.cover && (!c.color || c.colorFor !== c.cover)) {
     c.color = await coverColor(c.cover);
     c.colorFor = c.cover;
@@ -191,6 +221,7 @@ for (const b of pages) {
     if (!b.added && added) properties["Date added"] = { date: { start: added } };
     if (!b.read && read && b.shelf === "Read") properties["Date read"] = { date: { start: read } };
     if (!b.pages && pageCount) properties["Pages"] = { number: pageCount };
+    if (!b.genres.length && c.genre) properties["Genre"] = { multi_select: [{ name: c.genre }] };
     const body = {};
     if (Object.keys(properties).length) body.properties = properties;
     if (!b.hasCover && c.cover) body.cover = { type: "external", external: { url: c.cover } };
@@ -209,6 +240,7 @@ for (const b of pages) {
   b.pages = pageCount;
   b.cover = c.cover || null;
   b.color = c.color || null;
+  b.genre = b.genres[0] || c.genre || null;
   if (looked && looked % 25 === 0) saveCache();
 }
 saveCache();
@@ -223,6 +255,7 @@ const books = pages.map((b) => ({
   read: b.shelf === "Read" ? b.read : null,
   pages: b.pages,
   rating: b.rating,
+  genre: b.genre,
   cover: b.cover,
   color: b.color,
 }));
