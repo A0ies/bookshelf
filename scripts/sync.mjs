@@ -227,8 +227,23 @@ for (const b of pages) {
     if (!b.hasCover && c.cover) body.cover = { type: "external", external: { url: c.cover } };
     if (Object.keys(body).length) {
       try {
-        await notion("PATCH", `/pages/${b.id}`, body);
-        wrote++;
+        // The page was read minutes ago; another job (or you) may have set a
+        // value since. Only fill fields that are still empty right now.
+        const fresh = await notion("GET", `/pages/${b.id}`);
+        const now = fresh.properties || {};
+        for (const name of Object.keys(properties)) {
+          const p = now[name];
+          const filled = p && ((p.multi_select && p.multi_select.length) || p.date || p.number != null);
+          if (filled) delete properties[name];
+        }
+        const freshGenres = (now["Genre"]?.multi_select || []).map((o) => o.name);
+        if (freshGenres.length) b.genres = freshGenres;
+        if (!Object.keys(properties).length) delete body.properties;
+        if (fresh.cover) delete body.cover;
+        if (Object.keys(body).length) {
+          await notion("PATCH", `/pages/${b.id}`, body);
+          wrote++;
+        }
       } catch (e) {
         console.warn(`Could not update "${b.title}": ${e.message}`);
       }
