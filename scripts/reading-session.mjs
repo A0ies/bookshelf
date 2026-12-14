@@ -61,8 +61,26 @@ export const words = (s) =>
 
 export function fileLabel(path) {
   const base = (path || "").split("/").pop().replace(/\.(k?epub|xtch?|txt|md|pdf)$/i, "");
-  return base.replace(/[_]+/g, " ").trim();
+  // Calibre writes "Title: Subtitle" as "Title_ Subtitle".
+  return base.replace(/_+\s/g, ": ").replace(/_+/g, " ").trim();
 }
+
+// The file's own title: each " - " part (title or author side) up to the
+// first ":", so "Butcher's Masquerade: Dungeon Crawler Carl Book 5" is
+// "Butcher's Masquerade", not the series name.
+// "Butcher's Masquerade: Dungeon Crawler Carl Book 5, The - Matt Dinniman"
+// → ["The Butcher's Masquerade", "Matt Dinniman"]
+export function splitLabel(label) {
+  const i = label.lastIndexOf(" - ");
+  let title = (i > 0 ? label.slice(0, i) : label).trim();
+  const author = i > 0 ? label.slice(i + 3).trim() : "";
+  const art = title.match(/^(.*?),\s*(The|A|An|De|Het|Een)$/i);
+  if (art) title = `${art[2]} ${art[1]}`;
+  if (/^[^:]+: .*\b(book|boek|deel)\s*\d+$/i.test(title)) title = title.split(":")[0];
+  return [title, author];
+}
+
+const fileTitles = (file) => file.split(/\s+-\s+/).map((p) => p.split(":")[0]);
 
 // Score: share of the title's words found in the file name, with a bonus
 // when the author's last name is there too.
@@ -79,6 +97,14 @@ export function score(file, title, author) {
   const full = new Set(words(title));
   const rest = [...f].filter((w) => !a.has(w));
   const cover = rest.length ? rest.filter((w) => full.has(w)).length / rest.length : 0;
+  // At least half of the file's own title must be in the book's title,
+  // otherwise a series name alone ("Dungeon Crawler Carl") would match book 1.
+  let own = -1;
+  for (const p of fileTitles(file)) {
+    const w = words(p).filter((x) => !a.has(x));
+    if (w.length) own = Math.max(own, w.filter((x) => full.has(x)).length / w.length);
+  }
+  if (own >= 0 && own < 0.5) return 0;
   return hit + (last && f.has(last) ? 0.25 : 0) + 0.5 * cover;
 }
 
@@ -138,7 +164,7 @@ export async function handle(s) {
       console.log(`Matched "${label}" to "${m.title}" (${m.s.toFixed(2)})`);
     } else {
       // Not on any shelf yet: add it, so nothing read is lost.
-      const [title, author] = label.includes(" - ") ? label.split(" - ").map((x) => x.trim()) : [label, ""];
+      const [title, author] = splitLabel(label);
       const page = await notion("POST", "/pages", {
         parent: { type: "data_source_id", data_source_id: READING },
         properties: {
@@ -158,7 +184,7 @@ export async function handle(s) {
   await notion("POST", "/pages", {
     parent: { type: "data_source_id", data_source_id: SESSIONS },
     properties: {
-      Session: { title: [{ text: { content: `${label.split(" - ")[0]} · ${Math.round(minutes)} min` } }] },
+      Session: { title: [{ text: { content: `${splitLabel(label)[0]} · ${Math.round(minutes)} min` } }] },
       Book: { relation: [{ id: bookId }] },
       When: { date: { start: new Date(start * 1000).toISOString(), end: end > start ? new Date(end * 1000).toISOString() : null } },
       Minutes: { number: minutes },
