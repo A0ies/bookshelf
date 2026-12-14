@@ -115,9 +115,15 @@
 <script>
 (() => {
   const params = new URLSearchParams(location.search);
-  const theme = params.get("theme") ||
-    (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  document.documentElement.dataset.theme = theme;
+  // ?theme=light|dark forces a theme; otherwise follow the viewer's colour
+  // scheme (Notion's "Use system setting"), and keep following it live.
+  const forced = params.get("theme");
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const applyTheme = () => {
+    document.documentElement.dataset.theme = forced || (dark.matches ? "dark" : "light");
+  };
+  applyTheme();
+  if (!forced) dark.addEventListener("change", applyTheme);
 
   const PALETTE = ["#7b2d26","#1f4e5f","#c58b2b","#3e5c3a","#6b4e71","#b5523b","#2d3a4a",
     "#d9c7a7","#8c6a4f","#47607a","#a3a86b","#5a2e3a","#e0b04a","#2f6b5b","#cfc2b0"];
